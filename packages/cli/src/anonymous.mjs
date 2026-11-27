@@ -40,7 +40,8 @@ export function anonymousCaller({ fetchImpl = fetch, path = anonymousPath() } = 
     const post = async (body) => {
       const res = await fetchImpl(`${base}/api/cli/anonymous`, { method: "POST", headers: { "content-type": "application/json", "user-agent": "apiway-cli/0.2" }, body: JSON.stringify(body) });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) return { text: data.error || `Apiway answered HTTP ${res.status}.`, data, isError: true };
+      // 404 on a token action: the app was claimed (or expired) — the caller switches to the person's own sign-in.
+      if (!res.ok) return { text: data.error || `Apiway answered HTTP ${res.status}.`, data, isError: true, gone: res.status === 404 && body.action !== "create" };
       return { text: data.message || "", data, isError: data.status === "failed" };
     };
     const token = () => tokenFor(base, args.slug, path)?.token ?? null;

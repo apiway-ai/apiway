@@ -20,6 +20,7 @@ nobody claims in 7 days is deleted.
 | --- | --- |
 | `apiway login` | Sign in in the browser. Tokens go to `~/.apiway/credentials.json` (0600). |
 | `apiway deploy` | Upload this folder and update the preview. `--publish` · `--name` · `--dir` · `--json` |
+| `apiway status` | The app's versions and addresses. |
 | `apiway open` | Open the preview. |
 | `apiway logs` | The running app's log. `--published` · `--lines N` |
 | `apiway env set KEY=VALUE` | Save secrets. Never write keys in code: the upload stops if it finds one. |
@@ -50,5 +51,7 @@ uploaded. `APIWAY_URL` points the CLI at another Apiway address.
 Deploy: npx -y @apiway/cli deploy (preview), npx -y @apiway/cli deploy --publish (live).
 The app's own Postgres is DATABASE_URL; secrets: npx -y @apiway/cli env set KEY=value.
 ```
+
+Needs Node.js 20+. A newer version is announced after a deploy: `npx -y @apiway/cli@latest deploy`.
 
 Docs: https://apiway.ai/docs/app-factory/deploy-with-cli · License: MIT

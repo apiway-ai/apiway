@@ -159,9 +159,9 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   const dir = resolve(String(flags.dir || process.cwd()));
   // Without an account: --anonymous, or an app made that way whose token this computer keeps (until it is claimed).
   const known = readProject(dir);
-  const anonymous = flags.anonymous === true || Boolean(known?.slug && known.anonymous && tokenFor(base, known.slug, anonPath));
+  let anonymous = flags.anonymous === true || Boolean(known?.slug && known.anonymous && tokenFor(base, known.slug, anonPath));
   if (anonymous && flags.publish) throw new Error("An app without an account cannot be published. Claim it first (the claim link), then: npx -y @apiway/cli login && npx -y @apiway/cli deploy --publish");
-  const call = anonymous ? anonymousCaller({ fetchImpl, path: anonPath }) : signedInCall;
+  let call = anonymous ? anonymousCaller({ fetchImpl, path: anonPath }) : signedInCall;
   const json = flags.json === true;
   const say = json ? () => {} : log;
   const source = SOURCES.includes(flags.from) ? flags.from : "cli";
@@ -237,6 +237,18 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
 
   // The signed link lives 15 minutes, so it is asked for only once the archive is ready.
   let start = await call(base, "start_preview_update", { slug: project.slug });
+  // The person claimed the app made without an account: from now on it is theirs, deployed under their sign-in.
+  if (anonymous && start.gone) {
+    if (!(process.env.APIWAY_TOKEN || load(base)?.access_token)) {
+      throw new Error("This app was claimed — it belongs to an Apiway account now. Sign in as that account to go on deploying: npx -y @apiway/cli login");
+    }
+    const { anonymous: _was, ...rest } = project;
+    writeProject(dir, (project = rest));
+    anonymous = false;
+    call = signedInCall;
+    say("The app was claimed — deploying under your Apiway account from now on.");
+    start = await call(base, "start_preview_update", { slug: project.slug });
+  }
   // Free builds one app at a time: another of the person's apps is building — wait for it instead of giving up.
   for (let tries = 0; start.isError && BUILDS_ONE_AT_A_TIME.test(start.text) && tries < 20; tries++) {
     if (!tries) say("Another of your apps is building (the Free plan builds one at a time) — waiting for it…");
@@ -305,6 +317,22 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   return EXIT.ok;
 }
 
+/** A newer @apiway/cli on npm, or null. Never slows a run: 1.5 s at most, silent on any failure. */
+export async function newerVersion(fetchImpl = fetch, current = VERSION) {
+  if (process.env.APIWAY_NO_UPDATE_CHECK) return null;
+  try {
+    const res = await fetchImpl("https://registry.npmjs.org/@apiway/cli/latest", { signal: AbortSignal.timeout(1500) });
+    const latest = res.ok ? (await res.json()).version : null;
+    const n = (v) => String(v).split(".").map(Number);
+    if (!latest) return null;
+    const [a, b] = [n(latest), n(current)];
+    for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0) ? latest : null;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export async function main(argv, deps = {}) {
   const { cmd, args, flags } = parseArgs(argv);
   const base = deps.base ?? baseUrl();
@@ -342,8 +370,13 @@ export async function main(argv, deps = {}) {
       if (process.stderr.isTTY) console.error("Valid 30 days. Put it in APIWAY_TOKEN; `npx -y @apiway/cli logout` ends it.");
       return 0;
     }
-    case "deploy":
-      return deploy(flags, { base, log, call });
+    case "deploy": {
+      const update = deps.call ? Promise.resolve(null) : newerVersion();
+      const code = await deploy(flags, { base, log, call });
+      const latest = await update;
+      if (latest) console.error(`\napiway: version ${latest} is out (this is ${VERSION}). npx -y @apiway/cli@latest deploy takes it.`);
+      return code;
+    }
     case "open": {
       const p = requireSlug(dir);
       const url = p.preview ?? p.editor;
