@@ -3,14 +3,15 @@
 Deploy any project to Apiway in one command: a web address, its own Postgres database, secrets, logs and a preview.
 
 ```bash
-npx @apiway/cli deploy
+npx -y @apiway/cli deploy
 ```
 
-The first run asks you to sign in (`npx @apiway/cli login` opens the browser), creates the app, uploads the folder and
+The first run asks you to sign in (`npx -y @apiway/cli login` opens the browser), creates the app, uploads the folder and
 prints the preview link. Works with Next.js, a Vite or static build, a Node server, or any project with a Dockerfile.
-Built for AI agents in a terminal (Claude Code, Codex, Cursor) as much as for people.
+Built for AI agents in a terminal (Claude Code, Codex, Cursor) as much as for people. Keep `-y`: without it npx asks
+«Ok to proceed?» on the first run and an agent's shell waits for ever.
 
-No account yet? `npx @apiway/cli deploy --anonymous` puts it online at once and prints a link to claim it; an app
+No account yet? `npx -y @apiway/cli deploy --anonymous` puts it online at once and prints a link to claim it; an app
 nobody claims in 7 days is deleted.
 
 ## Commands
@@ -41,8 +42,8 @@ uploaded. `APIWAY_URL` points the CLI at another Apiway address.
 ## For AGENTS.md
 
 ```
-Deploy: npx @apiway/cli deploy (preview), npx @apiway/cli deploy --publish (live).
-The app's own Postgres is DATABASE_URL; secrets: npx @apiway/cli env set KEY=value.
+Deploy: npx -y @apiway/cli deploy (preview), npx -y @apiway/cli deploy --publish (live).
+The app's own Postgres is DATABASE_URL; secrets: npx -y @apiway/cli env set KEY=value.
 ```
 
 Docs: https://apiway.ai/docs/app-factory/deploy-with-cli · License: MIT

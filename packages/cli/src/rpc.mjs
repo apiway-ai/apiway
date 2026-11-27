@@ -21,7 +21,7 @@ export async function callTool(base, name, args, { fetchImpl = fetch, token, env
     bearer = await accessToken(base, { env, fetchImpl, ...tokenOpts, force: true });
     res = await send(bearer);
   }
-  if (res.status === 401) throw new NotSignedIn(env.APIWAY_TOKEN ? "APIWAY_TOKEN was not accepted. Make a new one with `npx @apiway/cli token`." : undefined);
+  if (res.status === 401) throw new NotSignedIn(env.APIWAY_TOKEN ? "APIWAY_TOKEN was not accepted. Make a new one with `npx -y @apiway/cli token`." : undefined);
   const body = await readJsonRpc(res);
   if (body.error) throw new Error(body.error.message || `Apiway answered an error to ${name}.`);
   const result = body.result ?? {};

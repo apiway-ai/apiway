@@ -15,10 +15,10 @@ const DONE = new Set(["live", "failed", "needs_confirmation"]);
 const HELP = `Apiway CLI ${VERSION} — host any project on Apiway: an address, its own Postgres and a preview.
 
 Usage:
-  npx @apiway/cli login                 Sign in (opens the browser)
+  npx -y @apiway/cli login                 Sign in (opens the browser)
       --no-browser                      No browser here (SSH, a cloud sandbox): a link to open anywhere, then
-  npx @apiway/cli login --finish "<address>"   the address the browser ended on
-  npx @apiway/cli deploy                Upload this folder and update the preview
+  npx -y @apiway/cli login --finish "<address>"   the address the browser ended on
+  npx -y @apiway/cli deploy                Upload this folder and update the preview
       --publish                         Also publish it to the live address
       --name <name>                     The app's name on first deploy (default: package.json name)
       --dir <folder>                    Deploy another folder (default: the current one)
@@ -27,14 +27,14 @@ Usage:
       --app <folder>                    In a monorepo: which app to deploy (kept in apiway.json)
       --skip-typecheck                  Do not run tsc before the upload
       --from <cli|button|template|claim|mcp>  Where the deploy came from (statistics)
-  npx @apiway/cli open                  Open the preview in the browser
-  npx @apiway/cli screenshot [/page]    Save a PNG of a preview page as the owner sees it (--mode mobile, --out file)
-  npx @apiway/cli wake                  Wake a sleeping preview
-  npx @apiway/cli status                The app's state, versions and addresses
-  npx @apiway/cli logs [--published] [--lines N]
-  npx @apiway/cli env set KEY=VALUE …   Save secrets (never put them in code)
-  npx @apiway/cli token                 Print a token for APIWAY_TOKEN (CI, sandboxes; valid 30 days)
-  npx @apiway/cli logout
+  npx -y @apiway/cli open                  Open the preview in the browser
+  npx -y @apiway/cli screenshot [/page]    Save a PNG of a preview page as the owner sees it (--mode mobile, --out file)
+  npx -y @apiway/cli wake                  Wake a sleeping preview
+  npx -y @apiway/cli status                The app's state, versions and addresses
+  npx -y @apiway/cli logs [--published] [--lines N]
+  npx -y @apiway/cli env set KEY=VALUE …   Save secrets (never put them in code)
+  npx -y @apiway/cli token                 Print a token for APIWAY_TOKEN (CI, sandboxes; valid 30 days)
+  npx -y @apiway/cli logout
 
 Exit codes: 0 done · 1 failed · 2 needs a paid plan (the message is for the owner) · 3 the owner must confirm in Apiway.
 The app's slug is kept in apiway.json in the folder. APIWAY_URL changes the Apiway address.`;
@@ -76,7 +76,7 @@ function appName(dir, flags) {
 
 function requireSlug(dir) {
   const project = readProject(dir);
-  if (!project?.slug) throw new Error("No apiway.json here. Run `npx @apiway/cli deploy` first.");
+  if (!project?.slug) throw new Error("No apiway.json here. Run `npx -y @apiway/cli deploy` first.");
   return project;
 }
 
@@ -155,7 +155,7 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   // Without an account: --anonymous, or an app made that way whose token this computer keeps (until it is claimed).
   const known = readProject(dir);
   const anonymous = flags.anonymous === true || Boolean(known?.slug && known.anonymous && tokenFor(base, known.slug, anonPath));
-  if (anonymous && flags.publish) throw new Error("An app without an account cannot be published. Claim it first (the claim link), then: npx @apiway/cli login && npx @apiway/cli deploy --publish");
+  if (anonymous && flags.publish) throw new Error("An app without an account cannot be published. Claim it first (the claim link), then: npx -y @apiway/cli login && npx -y @apiway/cli deploy --publish");
   const call = anonymous ? anonymousCaller({ fetchImpl, path: anonPath }) : signedInCall;
   const json = flags.json === true;
   const say = json ? () => {} : log;
@@ -180,7 +180,7 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
     const apps = monorepoApps(dir);
     const appDir = flags.app ? String(flags.app).replace(/^\.\//, "").replace(/\/+$/, "") : project?.appDir ?? (apps?.length === 1 ? apps[0] : null);
     if (apps && !appDir) {
-      throw new Error(`This is a monorepo. Say which app to deploy: npx @apiway/cli deploy --app <folder>${apps.length ? `\nApps found: ${apps.join(", ")}` : ""}`);
+      throw new Error(`This is a monorepo. Say which app to deploy: npx -y @apiway/cli deploy --app <folder>${apps.length ? `\nApps found: ${apps.join(", ")}` : ""}`);
     }
     if (appDir && !existsSync(join(dir, appDir, "package.json"))) throw new Error(`No package.json in ${appDir}.`);
     if (appDir && project?.appDir !== appDir) {
@@ -192,7 +192,7 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   const files = listFiles(dir);
   const leaks = scanForSecrets(files);
   if (leaks.length) {
-    throw new Error(`A key is written in the code — not uploaded:\n${leaks.map((l) => `  ${l.file}: ${l.label}`).join("\n")}\nMove it to a secret: npx @apiway/cli env set NAME=value, and read process.env.NAME in the code.`);
+    throw new Error(`A key is written in the code — not uploaded:\n${leaks.map((l) => `  ${l.file}: ${l.label}`).join("\n")}\nMove it to a secret: npx -y @apiway/cli env set NAME=value, and read process.env.NAME in the code.`);
   }
   const types = flags["skip-typecheck"] ? null : typecheck(dir);
   if (types && !types.warn) throw new Error(`TypeScript errors — fix them before the upload:\n${types.out.split("\n").slice(0, 30).join("\n")}`);
@@ -253,7 +253,7 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
     return out({ ...result, needs_person: true }, `${r.text}\n\nConfirm or refuse: ${project.editor ?? "the app's page in Apiway"}`, EXIT.needsPerson);
   }
   if (status === "failed" || r.isError) return stop(r, result);
-  if (status !== "live") return out(result, `Still ${status} after 25 minutes. Check again: npx @apiway/cli status`, EXIT.failed);
+  if (status !== "live") return out(result, `Still ${status} after 25 minutes. Check again: npx -y @apiway/cli status`, EXIT.failed);
 
   say(`Preview: ${preview}`);
   if (anonymous) {
@@ -264,7 +264,7 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
     if (json) log(JSON.stringify(result, null, 2));
     return EXIT.ok;
   }
-  say("The preview opens only for its owner (a request without the owner's sign-in gets the sign-in page). See a page as the owner: npx @apiway/cli screenshot /");
+  say("The preview opens only for its owner (a request without the owner's sign-in gets the sign-in page). See a page as the owner: npx -y @apiway/cli screenshot /");
   if (flags.publish) {
     const p = await call(base, "publish_code_app", { slug: project.slug, confirm: true });
     if (p.isError) return stop(p, result);
@@ -286,7 +286,7 @@ export async function main(argv, deps = {}) {
     case "login": {
       if (flags.finish) {
         await loginRemoteFinish(base, flags.finish === true ? args[0] : flags.finish);
-        log("Signed in. Next: npx @apiway/cli deploy");
+        log("Signed in. Next: npx -y @apiway/cli deploy");
         return 0;
       }
       // No screen to open a browser on (SSH, a cloud sandbox, CI): the two-step sign-in.
@@ -295,7 +295,7 @@ export async function main(argv, deps = {}) {
         return 0;
       }
       await login(base, { log });
-      log("Signed in. Next: npx @apiway/cli deploy");
+      log("Signed in. Next: npx -y @apiway/cli deploy");
       return 0;
     }
     case "logout": {
@@ -309,7 +309,7 @@ export async function main(argv, deps = {}) {
     }
     case "token": {
       log(await accessToken(base, { force: true }));
-      if (process.stderr.isTTY) console.error("Valid 30 days. Put it in APIWAY_TOKEN; `npx @apiway/cli logout` ends it.");
+      if (process.stderr.isTTY) console.error("Valid 30 days. Put it in APIWAY_TOKEN; `npx -y @apiway/cli logout` ends it.");
       return 0;
     }
     case "deploy":
@@ -317,7 +317,7 @@ export async function main(argv, deps = {}) {
     case "open": {
       const p = requireSlug(dir);
       const url = p.preview ?? p.editor;
-      if (!url) throw new Error("No preview yet. Run `npx @apiway/cli deploy`.");
+      if (!url) throw new Error("No preview yet. Run `npx -y @apiway/cli deploy`.");
       openInBrowser(url);
       log(url);
       return 0;
@@ -354,7 +354,7 @@ export async function main(argv, deps = {}) {
       return r.isError ? 1 : 0;
     }
     case "env": {
-      if (args[0] !== "set" || args.length < 2) throw new Error("Usage: npx @apiway/cli env set KEY=VALUE …");
+      if (args[0] !== "set" || args.length < 2) throw new Error("Usage: npx -y @apiway/cli env set KEY=VALUE …");
       const vars = {};
       for (const pair of args.slice(1)) {
         const i = pair.indexOf("=");

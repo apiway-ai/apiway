@@ -53,6 +53,6 @@ export function anonymousCaller({ fetchImpl = fetch, path = anonymousPath() } = 
     if (name === "finish_preview_update" || name === "get_preview_update_status") {
       return post({ action: "status", token: token(), update_id: args.update_id });
     }
-    return { text: `Without an account the CLI only deploys. Claim the app first (the claim link), then sign in: npx @apiway/cli login`, data: {}, isError: true };
+    return { text: `Without an account the CLI only deploys. Claim the app first (the claim link), then sign in: npx -y @apiway/cli login`, data: {}, isError: true };
   };
 }

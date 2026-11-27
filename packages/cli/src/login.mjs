@@ -106,7 +106,7 @@ export async function loginRemoteStart(base, { fetchImpl = fetch, log = console.
   log(
     `1. Open this link on any computer where you can sign in to Apiway:\n${url}\n\n` +
       `2. Approve. The browser then shows a page that does not open — that is expected.\n` +
-      `3. Copy the whole address from the browser's address bar and run:\n   npx @apiway/cli login --finish "<the address>"\n\nThe link works for 10 minutes.`,
+      `3. Copy the whole address from the browser's address bar and run:\n   npx -y @apiway/cli login --finish "<the address>"\n\nThe link works for 10 minutes.`,
   );
   return url;
 }
@@ -114,7 +114,7 @@ export async function loginRemoteStart(base, { fetchImpl = fetch, log = console.
 export async function loginRemoteFinish(base, address, { fetchImpl = fetch } = {}) {
   const saved = load(base);
   const pending = saved?.pending;
-  if (!pending) throw new Error("No sign-in was started here. Run `npx @apiway/cli login --no-browser` first.");
+  if (!pending) throw new Error("No sign-in was started here. Run `npx -y @apiway/cli login --no-browser` first.");
   let url;
   try {
     url = new URL(String(address).trim());
@@ -123,7 +123,7 @@ export async function loginRemoteFinish(base, address, { fetchImpl = fetch } = {
   }
   const code = url.searchParams.get("code");
   if (!code) throw new Error(url.searchParams.get("error_description") || "The address has no code — approve the sign-in first.");
-  if (url.searchParams.get("state") !== pending.state) throw new Error("This address belongs to another sign-in. Run `npx @apiway/cli login --no-browser` again.");
+  if (url.searchParams.get("state") !== pending.state) throw new Error("This address belongs to another sign-in. Run `npx -y @apiway/cli login --no-browser` again.");
   return exchange(base, fetchImpl, saved.client_id, code, pending.redirect_uri, pending.verifier);
 }
 

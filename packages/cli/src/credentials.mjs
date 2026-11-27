@@ -36,7 +36,7 @@ export function save(base, entry, path = credentialsPath()) {
 }
 
 export class NotSignedIn extends Error {
-  constructor(message = "Not signed in. Run `npx @apiway/cli login`, set APIWAY_TOKEN, or deploy without an account: npx @apiway/cli deploy --anonymous") {
+  constructor(message = "Not signed in. Run `npx -y @apiway/cli login`, set APIWAY_TOKEN, or deploy without an account: npx -y @apiway/cli deploy --anonymous") {
     super(message);
   }
 }
@@ -51,7 +51,7 @@ export async function refresh(base, entry, { fetchImpl = fetch, path = credentia
   });
   if (!res.ok) {
     save(base, { client_id: entry.client_id }, path);
-    throw new NotSignedIn("The sign-in has expired. Run `npx @apiway/cli login` again.");
+    throw new NotSignedIn("The sign-in has expired. Run `npx -y @apiway/cli login` again.");
   }
   const t = await res.json();
   const next = storeTokens(entry.client_id, t);
