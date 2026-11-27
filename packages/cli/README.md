@@ -23,6 +23,7 @@ nobody claims in 7 days is deleted.
 | `apiway open` | Open the preview. |
 | `apiway logs` | The running app's log. `--published` · `--lines N` |
 | `apiway env set KEY=VALUE` | Save secrets. Never write keys in code: the upload stops if it finds one. |
+| `apiway env push [.env]` | Save every key of a `.env` file as secrets (`.env` itself is never uploaded). |
 | `apiway login --no-browser` | No browser here (SSH, sandbox): a link to open anywhere, then `login --finish "<address>"`. |
 | `apiway screenshot /page` | A PNG of a preview page as the owner sees it (the preview is private). `--mode mobile` |
 | `apiway wake` · `apiway status` | Wake a sleeping preview · versions and addresses. |
@@ -32,6 +33,10 @@ nobody claims in 7 days is deleted.
 Without a Dockerfile Apiway builds Next.js, Vite/static, a Node server, Go (`go.mod`), Python (a `Procfile` web line)
 or a plain `index.html`. A monorepo: `deploy --app apps/web`. Public variables (`NEXT_PUBLIC_*`, `VITE_*`…) saved with
 `env set` reach the build.
+
+Before the upload the CLI warns when the server listens on a fixed port instead of `$PORT` (3000), and names the keys
+of a `.env` file that the app will not get until they are saved as secrets. A sandbox that cannot reach the storage
+host uploads through apiway.ai instead, with no extra step.
 
 Exit codes: `0` done · `1` failed (the build log is printed) · `2` a paid plan is needed — the message is for the owner,
 with the price and the link · `3` the owner must confirm the version in Apiway.

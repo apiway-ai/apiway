@@ -5,6 +5,8 @@ import { accessToken, baseUrl, load, save } from "./credentials.mjs";
 import { login, loginRemoteFinish, loginRemoteStart, openInBrowser } from "./login.mjs";
 import { callTool } from "./rpc.mjs";
 import { ANON_ARCHIVE_MAX_BYTES, anonymousCaller, tokenFor } from "./anonymous.mjs";
+import { uploadArchive } from "./upload.mjs";
+import { localEnvFiles, parseEnv, PLATFORM_KEYS, portProblems } from "./checks.mjs";
 import { scanForSecrets } from "./secrets.mjs";
 import { listFiles, packFolder } from "./tar.mjs";
 
@@ -33,6 +35,7 @@ Usage:
   npx -y @apiway/cli status                The app's state, versions and addresses
   npx -y @apiway/cli logs [--published] [--lines N]
   npx -y @apiway/cli env set KEY=VALUE …   Save secrets (never put them in code)
+  npx -y @apiway/cli env push [.env]    Save every key of a .env file as secrets (DATABASE_URL, PORT stay Apiway's)
   npx -y @apiway/cli token                 Print a token for APIWAY_TOKEN (CI, sandboxes; valid 30 days)
   npx -y @apiway/cli logout
 
@@ -82,17 +85,17 @@ function requireSlug(dir) {
 
 /** The same check Apiway's own upload command runs for Next.js (blocking); for another TypeScript project a warning. */
 function typecheck(dir) {
-  const tsc = join(dir, "node_modules", ".bin", "tsc");
+  const tsc = join(dir, "node_modules", ".bin", process.platform === "win32" ? "tsc.cmd" : "tsc");
   if (!existsSync(tsc) || !existsSync(join(dir, "tsconfig.json"))) return null;
   const next = existsSync(join(dir, "node_modules/next/image-types/global.d.ts"));
   if (!next) {
-    const r = spawnSync(tsc, ["--noEmit", "-p", "tsconfig.json"], { cwd: dir, encoding: "utf8" });
+    const r = spawnSync(tsc, ["--noEmit", "-p", "tsconfig.json"], { cwd: dir, encoding: "utf8", shell: process.platform === "win32" });
     return r.status === 0 ? null : { warn: true, out: (r.stdout || r.stderr || "").trim() };
   }
   const cfg = join(dir, ".apiway-typecheck.json");
   writeFileSync(cfg, JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { incremental: false }, files: ["node_modules/next/image-types/global.d.ts"], include: ["next-env.d.ts", "**/*.ts", "**/*.tsx"], exclude: ["node_modules", ".next", ".data"] }));
   try {
-    const r = spawnSync(tsc, ["--noEmit", "-p", cfg], { cwd: dir, encoding: "utf8" });
+    const r = spawnSync(tsc, ["--noEmit", "-p", cfg], { cwd: dir, encoding: "utf8", shell: process.platform === "win32" });
     return r.status === 0 ? null : { warn: false, out: (r.stdout || r.stderr || "").trim() };
   } finally {
     rmSync(cfg, { force: true });
@@ -102,6 +105,8 @@ function typecheck(dir) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 export const EXIT = { ok: 0, failed: 1, needsPayment: 2, needsPerson: 3 };
+/** The Free refusal that only asks to wait (free-build-limit.ts → freeBuildMessage, reason «busy»). */
+export const BUILDS_ONE_AT_A_TIME = /one app builds at a time/i;
 const PAY_LINK = /https?:\/\/\S+(?:\/app\/account\?tab=billing|\/pricing)\S*/;
 
 /** A refusal that only money unlocks: Apiway's limit texts always carry the plans link. */
@@ -197,7 +202,15 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   const types = flags["skip-typecheck"] ? null : typecheck(dir);
   if (types && !types.warn) throw new Error(`TypeScript errors — fix them before the upload:\n${types.out.split("\n").slice(0, 30).join("\n")}`);
   if (types?.warn) say(`Warning: TypeScript reports errors (the upload goes on):\n${types.out.split("\n").slice(0, 10).join("\n")}\n`);
+  const ports = portProblems(files);
+  if (ports.length) {
+    say(`Warning: Apiway sends traffic to $PORT (3000), but the server listens on a fixed port:\n${ports.slice(0, 5).map((p) => `  ${p.file}:${p.line} — ${p.port}`).join("\n")}\nUse process.env.PORT (Python: os.environ["PORT"]) with 3000 as the fallback, or the app starts and answers nothing.\n`);
+  }
+  for (const env of localEnvFiles(dir)) {
+    say(`Not uploaded: ${env.name} holds ${env.keys.length} key(s) (${env.keys.slice(0, 6).join(", ")}${env.keys.length > 6 ? ", …" : ""}). The app gets them only as secrets: npx -y @apiway/cli env push ${env.name}\n`);
+  }
 
+  const justCreated = !project?.slug;
   if (!project?.slug) {
     const name = appName(dir, flags);
     say(`Creating the app «${name}» on Apiway…`);
@@ -223,13 +236,27 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   }
 
   // The signed link lives 15 minutes, so it is asked for only once the archive is ready.
-  const start = await call(base, "start_preview_update", { slug: project.slug });
+  let start = await call(base, "start_preview_update", { slug: project.slug });
+  // Free builds one app at a time: another of the person's apps is building — wait for it instead of giving up.
+  for (let tries = 0; start.isError && BUILDS_ONE_AT_A_TIME.test(start.text) && tries < 20; tries++) {
+    if (!tries) say("Another of your apps is building (the Free plan builds one at a time) — waiting for it…");
+    await sleep(30_000);
+    start = await call(base, "start_preview_update", { slug: project.slug });
+  }
   if (start.isError) return stop(start, result);
   if (!start.data.upload_url) throw new Error("This Apiway server does not hand out upload links yet. Update the CLI or try later.");
   result.version = start.data.version ?? null;
   say(`Uploading ${packed.count} files (${(packed.archive.length / 1024 / 1024).toFixed(1)} MB)…`);
-  const put = await fetchImpl(start.data.upload_url, { method: "PUT", headers: { "content-type": start.data.upload_content_type || "application/gzip" }, body: packed.archive });
-  if (!put.ok) throw new Error(`The upload failed (HTTP ${put.status}). Run the command again.`);
+  await uploadArchive({
+    base,
+    uploadUrl: start.data.upload_url,
+    contentType: start.data.upload_content_type,
+    archive: packed.archive,
+    updateId: start.data.update_id,
+    anonToken: anonymous ? tokenFor(base, project.slug, anonPath)?.token ?? null : null,
+    fetchImpl,
+    say,
+  });
 
   say("Building…");
   let r = await call(base, "finish_preview_update", { update_id: start.data.update_id });
@@ -256,6 +283,9 @@ export async function deploy(flags, { base = baseUrl(), log = console.log, call:
   if (status !== "live") return out(result, `Still ${status} after 25 minutes. Check again: npx -y @apiway/cli status`, EXIT.failed);
 
   say(`Preview: ${preview}`);
+  if (justCreated) {
+    say("Good to know: DATABASE_URL is there while the app runs, not during the build; create tables at start (put the migration in the start command); the app's disk is wiped by every version — keep files in the database.");
+  }
   if (anonymous) {
     const t = tokenFor(base, project.slug, anonPath);
     Object.assign(result, { claim_url: t?.claim_url ?? null, expires_at: t?.expires_at ?? null, anonymous: true });
@@ -354,15 +384,22 @@ export async function main(argv, deps = {}) {
       return r.isError ? 1 : 0;
     }
     case "env": {
-      if (args[0] !== "set" || args.length < 2) throw new Error("Usage: npx -y @apiway/cli env set KEY=VALUE …");
       const vars = {};
-      for (const pair of args.slice(1)) {
-        const i = pair.indexOf("=");
-        if (i < 1) throw new Error(`Not KEY=VALUE: ${pair}`);
-        vars[pair.slice(0, i)] = pair.slice(i + 1);
-      }
+      if (args[0] === "push") {
+        const file = resolve(dir, args[1] || ".env");
+        if (!existsSync(file)) throw new Error(`No ${args[1] || ".env"} here.`);
+        for (const [k, v] of Object.entries(parseEnv(readFileSync(file, "utf8")))) if (!PLATFORM_KEYS.has(k)) vars[k] = v;
+        if (!Object.keys(vars).length) throw new Error("Nothing to push: the file holds no KEY=value lines (DATABASE_URL, PORT and APP_URL are set by Apiway).");
+      } else if (args[0] === "set" && args.length >= 2) {
+        for (const pair of args.slice(1)) {
+          const i = pair.indexOf("=");
+          if (i < 1) throw new Error(`Not KEY=VALUE: ${pair}`);
+          vars[pair.slice(0, i)] = pair.slice(i + 1);
+        }
+      } else throw new Error("Usage: npx -y @apiway/cli env set KEY=VALUE …  or  npx -y @apiway/cli env push [.env]");
       const p = requireSlug(dir);
-      const r = await call(base, "set_code_app_env", { slug: p.slug, vars, confirm: true });
+      const envCall = p.anonymous && tokenFor(base, p.slug) ? anonymousCaller() : call;
+      const r = await envCall(base, "set_code_app_env", { slug: p.slug, vars, confirm: true });
       log(r.text);
       return r.isError ? 1 : 0;
     }
